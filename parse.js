@@ -4,13 +4,23 @@
 (function (root) {
   'use strict';
 
-  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
-    'August', 'September', 'October', 'November', 'December'];
-  const DATE_RE = new RegExp('\\b(' + MONTHS.join('|') + ')\\s+(\\d{1,2}),\\s+(\\d{4})\\b');
+  const MON_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  // Full or short month names: "November", "Nov", "Nov.", "Sept"
+  const MON = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|' +
+    'Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
+  // "November 28, 2026", "Nov 28 2026", "Friday, Nov 28" (year inferred)
+  const MDY_RE = new RegExp('\\b' + MON + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?');
+  // "28 November 2026"
+  const DMY_RE = new RegExp('\\b(\\d{1,2})\\s+' + MON + ',?\\s+(\\d{4})\\b');
+  // "11/28/2026"
+  const NUM_RE = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/;
+  // A heading that is just "Today" or "Yesterday"
+  const REL_RE = /^\s*(Today|Yesterday)\s*$/i;
   const ORDER_ID_RE = /\b[A-Z0-9]{3}-\d{7}-\d{7}\b/g;
   const SIGNED_AMOUNT_RE = /([-+−])\s?\$\s?([\d,]+\.\d{2})/g;
   const ANY_AMOUNT_RE = /\$\s?[\d,]+\.\d{2}/g;
-  const CARD_RE = /(\w[\w .&]*?)\s*(?:ending in\s*|\*+\s*)(\d{4})/i;
+  // "Visa ending in 1234", "Prime Visa ****1234", "Chase Sapphire •••• 1234"
+  const CARD_RE = /(\w[\w .&'-]*?)\s*(?:ending in\s*|[*•●∙]+\s*)(\d{4})\b/i;
   const ASIN_RE = /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?#]|$)/;
   const RAW_MAX = 500;
   const SHOW_TEXT = 4; // NodeFilter.SHOW_TEXT, without needing the global
@@ -27,11 +37,40 @@
     return node.ownerDocument || node;
   }
 
-  function parseDate(text) {
-    const m = DATE_RE.exec(text);
-    if (!m) return null;
-    const mm = String(MONTHS.indexOf(m[1]) + 1).padStart(2, '0');
-    return m[3] + '-' + mm + '-' + m[2].padStart(2, '0');
+  function iso(y, m, d) {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  function addDays(isoDate, n) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  }
+
+  // First date in `text` as YYYY-MM-DD, or null. `today` (YYYY-MM-DD) is needed
+  // for "Today"/"Yesterday" and for dates shown without a year: those take the
+  // most recent year that doesn't put them in the future.
+  function parseDate(text, today) {
+    text = text || '';
+    const rel = REL_RE.exec(text);
+    if (rel) return today ? addDays(today, /^y/i.test(rel[1]) ? -1 : 0) : null;
+
+    const found = [];
+    let m = MDY_RE.exec(text);
+    if (m) found.push({ at: m.index, mon: m[1], d: +m[2], y: m[3] ? +m[3] : 0 });
+    m = DMY_RE.exec(text);
+    if (m) found.push({ at: m.index, mon: m[2], d: +m[1], y: +m[3] });
+    m = NUM_RE.exec(text);
+    if (m) found.push({ at: m.index, mo: +m[1], d: +m[2], y: +m[3] });
+    if (!found.length) return null;
+
+    const f = found.sort((a, b) => a.at - b.at)[0];
+    const mo = f.mo || MON_KEYS.indexOf(f.mon.slice(0, 3).toLowerCase()) + 1;
+    if (f.y) return iso(f.y, mo, f.d);
+    if (!today) return null;
+    const y = +today.slice(0, 4);
+    const guess = iso(y, mo, f.d);
+    return guess && guess > today ? iso(y - 1, mo, f.d) : guess;
   }
 
   function orderIdsIn(text) {
@@ -75,7 +114,16 @@
       const card = matchCard(n.nodeValue);
       if (card) return card;
     }
-    return matchCard(collapse(container.textContent)) || { card: '', last4: '' };
+    // Split across tags ("<span>Visa</span> <span>••••</span> <span>1234</span>"):
+    // use the smallest element whose text matches.
+    let best = null;
+    for (const el of container.querySelectorAll('*')) {
+      const t = collapse(el.textContent);
+      if (t.length > 80 || (best && t.length >= best.len)) continue;
+      const card = matchCard(t);
+      if (card) best = { len: t.length, card };
+    }
+    return best ? best.card : { card: '', last4: '' };
   }
 
   function matchCard(text) {
@@ -106,13 +154,19 @@
 
   // Transactions page (/cpe/yourpayments/transactions). One row per charge or
   // refund; a row can list several orders, and an order can appear in several rows.
-  function parseTransactions(doc) {
+  // opts.today (YYYY-MM-DD) lets dates without a year, "Today" and "Yesterday" resolve.
+  function parseTransactions(doc, opts) {
+    const today = (opts && opts.today) || '';
     const top = rootElement(doc);
-    const found = new Map(); // container -> date seen when first reached
+    const found = new Map(); // container -> date heading seen when first reached
     let currentDate = '';
     for (const n of textNodes(doc)) {
       const text = n.nodeValue;
-      const d = parseDate(text);
+      let d = parseDate(text, today);
+      // A heading split across tags ("<span>Nov</span> <span>28</span>"):
+      // try the parent's text when it is short enough to be just a heading.
+      const parentText = n.parentElement && n.parentElement.textContent;
+      if (!d && parentText && parentText.length <= 40) d = parseDate(parentText, today);
       if (d) currentDate = d;
       if (!orderIdsIn(text).length) continue;
       const c = transactionContainer(n, top);
@@ -124,7 +178,9 @@
       const raw = collapse(c.textContent);
       const { card, last4 } = parseCard(c);
       return {
-        date: found.get(c),
+        // A date inside the row wins; otherwise the heading above it.
+        date: parseDate(raw, today) || found.get(c),
+        merchant: parseMerchant(c),
         amount: signedAmountsIn(raw)[0] || '',
         card,
         last4,
@@ -132,6 +188,23 @@
         rawText: raw.slice(0, RAW_MAX),
       };
     });
+  }
+
+  // The row heading reads "Dec 09, 2025 · AMZN Mktp US": the merchant is what
+  // follows the "·" after the date, in the same text node or the next one.
+  function parseMerchant(container) {
+    const nodes = textNodes(container).map(n => n.nodeValue);
+    let seenDate = false;
+    for (let i = 0; i < nodes.length; i++) {
+      const t = nodes[i];
+      const dot = t.indexOf('·');
+      if (dot < 0) { if (parseDate(t, '2000-01-01')) seenDate = true; continue; }
+      if (!seenDate && !parseDate(t.slice(0, dot), '2000-01-01')) continue;
+      let name = collapse(t.slice(dot + 1));
+      for (let j = i + 1; !name && j < nodes.length; j++) name = collapse(nodes[j]);
+      return name;
+    }
+    return '';
   }
 
   function containersHaveAncestor(c, found) {

@@ -166,7 +166,7 @@
   // Keep scrolling until nothing new loads twice in a row, or we've reached
   // the date cutoff. Returns the transactions now on the page.
   async function loadWholePage(state) {
-    let txns = P.parseTransactions(document);
+    let txns = P.parseTransactions(document, { today: isoDaysAgo(0) });
     let quiet = 0;
     for (let i = 0; i < MAX_SCROLLS && quiet < 2; i++) {
       const oldest = oldestDate(txns);
@@ -177,7 +177,7 @@
       if (more) more.click(); else await scrollToEnd(quiet > 0);
       if (await waitForChange(before, SCROLL_WAIT_MS)) {
         quiet = 0;
-        txns = P.parseTransactions(document);
+        txns = P.parseTransactions(document, { today: isoDaysAgo(0) });
       } else {
         quiet += 1;
       }

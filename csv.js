@@ -27,20 +27,20 @@
   // txns: [{date, amount, card, last4, orderIds, rawText}]
   // orders: { [orderId]: { items: [{title, asin, price, rawText}], error } }
   function transactionsCSV(txns, orders) {
-    const header = ['date', 'amount', 'card', 'last4', 'order_ids', 'items', 'item_count', 'raw_text'];
+    const header = ['date', 'amount', 'merchant', 'card', 'last4', 'order_ids', 'items', 'item_count', 'raw_text'];
     const rows = txns.map(t => {
       const items = t.orderIds.flatMap(id => (orders[id] && orders[id].items) || []);
-      return [t.date, t.amount, t.card, t.last4, t.orderIds.join(' | '),
+      return [t.date, t.amount, t.merchant, t.card, t.last4, t.orderIds.join(' | '),
         items.map(itemLabel).join(' | '), items.length, t.rawText];
     });
     return toCSV(header, rows);
   }
 
   function itemsCSV(txns, orders) {
-    const header = ['date', 'amount', 'card', 'last4', 'order_id', 'title', 'asin', 'item_price', 'raw_text'];
+    const header = ['date', 'amount', 'merchant', 'card', 'last4', 'order_id', 'title', 'asin', 'item_price', 'raw_text'];
     const rows = [];
     for (const t of txns) {
-      const base = [t.date, t.amount, t.card, t.last4];
+      const base = [t.date, t.amount, t.merchant, t.card, t.last4];
       if (!t.orderIds.length) rows.push([...base, '', '', '', '', 'NO ORDER ID: ' + t.rawText]);
       for (const id of t.orderIds) {
         const o = orders[id] || { items: [], error: 'not fetched' };

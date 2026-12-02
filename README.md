@@ -10,8 +10,8 @@ Two CSV files:
 
 | File | One row per | Columns |
 |---|---|---|
-| `amazon-transactions-YYYY-MM-DD.csv` | charge or refund | date, amount, card, last4, order_ids, items, item_count, raw_text |
-| `amazon-items-YYYY-MM-DD.csv` | item | date, amount, card, last4, order_id, title, asin, item_price, raw_text |
+| `amazon-transactions-YYYY-MM-DD.csv` | charge or refund | date, amount, merchant, card, last4, order_ids, items, item_count, raw_text |
+| `amazon-items-YYYY-MM-DD.csv` | item | date, amount, merchant, card, last4, order_id, title, asin, item_price, raw_text |
 
 - **Paste into Simplifi notes:** use the `items` column from `transactions.csv`. Items are joined with ` | `, e.g. `Steel Widget (B0ABCDEF12) $19.99 | Water Bottle (B0XYZ98765) $12.49`.
 - **Split a transaction across categories:** use `items.csv`.

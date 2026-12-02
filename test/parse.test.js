@@ -28,6 +28,17 @@ test('parseTransactions: one row per charge, with date, amount, card, orders', (
   ]);
 });
 
+test('parseTransactions: 2025 layout with date and merchant in each row', () => {
+  const txns = P.parseTransactions(load('transactions-2025.html'), { today: '2026-12-02' });
+  const brief = txns.map(t => [t.date, t.amount, t.merchant, t.card, t.last4, t.orderIds.join(',')]);
+  assert.deepEqual(brief, [
+    ['2025-12-09', '-10.36', 'Amazon.com', 'Example Rewards Card', '1234', '114-1000001-2000001'],
+    ['2025-12-06', '-10.81', 'Prime Video TVOD', 'Example Rewards Card', '1234', 'D01-1000002-2000002'],
+    ['2025-12-06', '-36.76', 'AMZN Mktp US', 'Example Rewards Card', '1234', '114-1000003-2000003'],
+    ['2025-12-05', '7.57', 'AMZN Mktp US', 'Other Card', '5678', '114-1000004-2000004'],
+  ]);
+});
+
 test('parseTransactions: ignores scripts and fills raw_text', () => {
   const txns = P.parseTransactions(load('transactions.html'));
   assert.ok(!txns.some(t => t.orderIds.includes('999-9999999-9999999')));
@@ -66,6 +77,18 @@ test('isBlockedPage: spots sign-in and robot-check pages', () => {
 test('helpers', () => {
   assert.equal(P.parseDate('Paid on December 1, 2026 with Visa'), '2026-12-01');
   assert.equal(P.parseDate('no date here'), null);
+  // formats seen (or plausible) on the payments page
+  assert.equal(P.parseDate('Dec 09, 2025 · Amazon.com'), '2025-12-09');
+  assert.equal(P.parseDate('Sept. 3 2026'), '2026-09-03');
+  assert.equal(P.parseDate('28 November 2026'), '2026-11-28');
+  assert.equal(P.parseDate('11/28/2026'), '2026-11-28');
+  // no year: most recent one that isn't in the future
+  assert.equal(P.parseDate('Friday, Nov 28', '2026-12-02'), '2026-11-28');
+  assert.equal(P.parseDate('Dec 30', '2026-12-02'), '2025-12-30');
+  assert.equal(P.parseDate('Nov 28'), null); // can't tell the year without today
+  assert.equal(P.parseDate('Today', '2026-03-01'), '2026-03-01');
+  assert.equal(P.parseDate('Yesterday', '2026-03-01'), '2026-02-28');
+  assert.equal(P.parseDate("Today's Deals", '2026-03-01'), null);
   assert.equal(P.asinFromHref('/gp/product/B0ABCDEF12/ref=x'), 'B0ABCDEF12');
   assert.equal(P.asinFromHref('/dp/B0ABCDEF12'), 'B0ABCDEF12');
   assert.equal(P.asinFromHref('/dp/B0ABCDEF123'), null);
@@ -86,7 +109,7 @@ test('csvField: quoting and formula guard', () => {
 
 test('transactionsCSV and itemsCSV', () => {
   const txns = [
-    { date: '2026-11-30', amount: '-63.00', card: 'Visa', last4: '1234',
+    { date: '2026-11-30', amount: '-63.00', merchant: 'Amazon.com', card: 'Visa', last4: '1234',
       orderIds: ['112-1111111-1111111', '112-2222222-2222222'], rawText: 'raw, text' },
   ];
   const orders = {
@@ -94,13 +117,13 @@ test('transactionsCSV and itemsCSV', () => {
     '112-2222222-2222222': { items: [], error: 'HTTP 500' },
   };
   const t = C.transactionsCSV(txns, orders);
-  assert.ok(t.startsWith('﻿date,amount,card,last4,order_ids,items,item_count,raw_text\r\n'));
-  assert.ok(t.includes('2026-11-30,-63.00,Visa,1234,112-1111111-1111111 | 112-2222222-2222222,Widget (B0ABCDEF12) $19.99,1,"raw, text"\r\n'));
+  assert.ok(t.startsWith('﻿date,amount,merchant,card,last4,order_ids,items,item_count,raw_text\r\n'));
+  assert.ok(t.includes('2026-11-30,-63.00,Amazon.com,Visa,1234,112-1111111-1111111 | 112-2222222-2222222,Widget (B0ABCDEF12) $19.99,1,"raw, text"\r\n'));
 
   const lines = C.itemsCSV(txns, orders).replace('﻿', '').trim().split('\r\n');
   assert.deepEqual(lines, [
-    'date,amount,card,last4,order_id,title,asin,item_price,raw_text',
-    '2026-11-30,-63.00,Visa,1234,112-1111111-1111111,Widget,B0ABCDEF12,19.99,r1',
-    '2026-11-30,-63.00,Visa,1234,112-2222222-2222222,,,,NO ITEMS PARSED (HTTP 500)',
+    'date,amount,merchant,card,last4,order_id,title,asin,item_price,raw_text',
+    '2026-11-30,-63.00,Amazon.com,Visa,1234,112-1111111-1111111,Widget,B0ABCDEF12,19.99,r1',
+    '2026-11-30,-63.00,Amazon.com,Visa,1234,112-2222222-2222222,,,,NO ITEMS PARSED (HTTP 500)',
   ]);
 });
