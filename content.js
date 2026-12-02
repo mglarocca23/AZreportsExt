@@ -12,6 +12,8 @@
   const STATE_KEY = 'amzTxnExport.v1';
   const PAGE_WAIT_MS = 15000;
   const MAX_PAGES = 200;
+  const SCROLL_WAIT_MS = 4000; // how long to wait for a lazy-loaded batch
+  const MAX_SCROLLS = 500;
 
   // ---------- panel ----------
 
@@ -31,10 +33,13 @@
       button:disabled { opacity: .5; cursor: default; }
       .status { margin-top: 8px; color: #444; white-space: pre-wrap; word-break: break-word; }
       .err { color: #b12704; }
+      .hint { margin-top: 8px; color: #444; }
+      .hint b { color: #111; }
     </style>
     <div class="box">
       <div class="title">Export transactions</div>
       <label>Days back <input id="days" type="number" min="1" max="3650" value="90"></label>
+      <div class="hint" id="hint"></div>
       <button id="go">Export CSV</button>
       <div class="status" id="status">Ready.</div>
     </div>`;
@@ -42,11 +47,28 @@
   const $days = shadow.getElementById('days');
   const $go = shadow.getElementById('go');
   const $status = shadow.getElementById('status');
+  const $hint = shadow.getElementById('hint');
 
   function status(msg, isError) {
     $status.textContent = msg;
     $status.className = 'status' + (isError ? ' err' : '');
   }
+
+  function daysBack() {
+    return Math.max(1, Math.min(3650, parseInt($days.value, 10) || 90));
+  }
+
+  // The list loads more as you scroll; tell the user how far down to go.
+  function updateHint() {
+    const d = new Date();
+    d.setDate(d.getDate() - daysBack());
+    const when = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    $hint.innerHTML = 'First scroll down the list until you see <b></b>. ' +
+      'Older transactions only appear as you scroll.';
+    $hint.querySelector('b').textContent = when;
+  }
+  $days.addEventListener('input', updateHint);
+  updateHint();
 
   // ---------- small helpers ----------
 
@@ -95,16 +117,72 @@
     return P.orderIdsIn(document.body.textContent).join(',') + '|' + document.body.textContent.length;
   }
 
-  async function waitForChange(before) {
-    const end = Date.now() + PAGE_WAIT_MS;
+  async function waitForChange(before, timeoutMs) {
+    const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
       await sleep(250);
       if (pageSignature() !== before) {
-        await sleep(400); // let the rest of the new page settle
+        await sleep(400); // let the rest of the new batch settle
         return true;
       }
     }
     return false;
+  }
+
+  // ---------- lazy loading (infinite scroll / "See more") ----------
+
+  function findMoreButton() {
+    for (const el of document.querySelectorAll('input, button, a, [role="button"]')) {
+      const label = (el.textContent || el.value || el.getAttribute('aria-label') || '').trim();
+      if (/^(see|show|load|view) more( transactions)?$/i.test(label) && !isDisabled(el)) return el;
+    }
+    return null;
+  }
+
+  // Scroll the window and every scrolling container around the transaction
+  // list to the very bottom, so the lazy loader's trigger comes into view.
+  // nudge: first back off a little, to re-fire loaders that only react to change.
+  async function scrollToEnd(nudge) {
+    let last = null;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (P.orderIdsIn(n.nodeValue).length) last = n.parentElement;
+    }
+    const scrollers = [document.scrollingElement];
+    for (let el = last; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1) scrollers.unshift(el);
+    }
+    if (nudge) {
+      for (const s of scrollers) s.scrollTop = Math.max(0, s.scrollHeight - s.clientHeight - 400);
+      await sleep(300);
+    }
+    for (const s of scrollers) s.scrollTop = s.scrollHeight;
+  }
+
+  function oldestDate(txns) {
+    return txns.map(t => t.date).filter(Boolean).sort()[0] || '';
+  }
+
+  // Keep scrolling until nothing new loads twice in a row, or we've reached
+  // the date cutoff. Returns the transactions now on the page.
+  async function loadWholePage(state) {
+    let txns = P.parseTransactions(document);
+    let quiet = 0;
+    for (let i = 0; i < MAX_SCROLLS && quiet < 2; i++) {
+      const oldest = oldestDate(txns);
+      if (oldest && oldest < state.cutoff) break;
+      status(`Page ${state.pages + 1}: loading more… (${txns.length} so far, back to ${oldest || '?'})`);
+      const before = pageSignature();
+      const more = findMoreButton();
+      if (more) more.click(); else await scrollToEnd(quiet > 0);
+      if (await waitForChange(before, SCROLL_WAIT_MS)) {
+        quiet = 0;
+        txns = P.parseTransactions(document);
+      } else {
+        quiet += 1;
+      }
+    }
+    return txns;
   }
 
   function txnKey(t) {
@@ -114,14 +192,14 @@
   async function collectTransactions(state) {
     while (true) {
       const seen = new Set(state.txns.map(txnKey));
-      const pageTxns = P.parseTransactions(document);
+      const pageTxns = await loadWholePage(state);
       for (const t of pageTxns) if (!seen.has(txnKey(t))) state.txns.push(t);
       state.pages += 1;
       const inRange = state.txns.filter(t => !t.date || t.date >= state.cutoff).length;
       status(`Page ${state.pages}: ${inRange} transactions in range so far…`);
 
-      const dates = pageTxns.map(t => t.date).filter(Boolean).sort();
-      if (dates.length && dates[0] < state.cutoff) break;
+      const oldest = oldestDate(pageTxns);
+      if (oldest && oldest < state.cutoff) break;
       if (state.pages >= MAX_PAGES) break;
       const next = findNextButton();
       if (!next) break;
@@ -129,7 +207,7 @@
       const before = pageSignature();
       saveState(state); // in case the click reloads the page
       next.click();
-      if (!(await waitForChange(before))) {
+      if (!(await waitForChange(before, PAGE_WAIT_MS))) {
         state.note = 'Next page did not load in time; exported what was found.';
         break;
       }
@@ -227,7 +305,7 @@
   }
 
   $go.addEventListener('click', () => {
-    const days = Math.max(1, Math.min(3650, parseInt($days.value, 10) || 90));
+    const days = daysBack();
     run({ cutoff: isoDaysAgo(days), days, phase: 'pages', pages: 0, txns: [], orders: {}, note: '' });
   });
 
