@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Amazon Transactions Export",
+  "version": "0.1.0",
+  "description": "Export your Amazon.com payment transactions with itemized line items to CSV. Runs locally; no data leaves your browser.",
+  "content_scripts": [
+    {
+      "matches": ["https://www.amazon.com/cpe/yourpayments/*"],
+      "js": ["parse.js", "csv.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
