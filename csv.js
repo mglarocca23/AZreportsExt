@@ -24,8 +24,10 @@
     return s;
   }
 
-  // txns: [{date, amount, card, last4, orderIds, rawText}]
+  // txns: [{date, amount, merchant, card, last4, orderIds, rawText}]
   // orders: { [orderId]: { items: [{title, asin, price, rawText}], error } }
+  // `asin` holds the store's item id (Amazon ASIN, Target TCIN); opts.idColumn
+  // names that column in items.csv (default "asin").
   function transactionsCSV(txns, orders) {
     const header = ['date', 'amount', 'merchant', 'card', 'last4', 'order_ids', 'items', 'item_count', 'raw_text'];
     const rows = txns.map(t => {
@@ -36,8 +38,9 @@
     return toCSV(header, rows);
   }
 
-  function itemsCSV(txns, orders) {
-    const header = ['date', 'amount', 'merchant', 'card', 'last4', 'order_id', 'title', 'asin', 'item_price', 'raw_text'];
+  function itemsCSV(txns, orders, opts) {
+    const idColumn = (opts && opts.idColumn) || 'asin';
+    const header = ['date', 'amount', 'merchant', 'card', 'last4', 'order_id', 'title', idColumn, 'item_price', 'raw_text'];
     const rows = [];
     for (const t of txns) {
       const base = [t.date, t.amount, t.merchant, t.card, t.last4];

@@ -285,6 +285,8 @@
   const Parser = {
     parseTransactions, parseOrderItems, parseInvoiceItems, isBlockedPage,
     parseDate, orderIdsIn, signedAmountsIn, asinFromHref, collapse,
+    // generic helpers, also used by target-parse.js
+    cardIn: parseCard, amountsIn, textNodes,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Parser;
   else root.AmzParser = Parser;

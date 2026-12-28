@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Synthetic fixture: a guess at target.com/orders' layout. Not real data. -->
+<html><head><title>Orders : Target</title></head>
+<body>
+<header><a href="/orders">Orders</a> <a href="/circle">Target Circle deals $5.00 off</a></header>
+<main>
+  <div data-test="order-card">
+    <div><span>Dec 20, 2026</span> · <span>Online</span></div>
+    <div><span>Total</span> <span>$45.67</span></div>
+    <a href="/orders/912000000000001"><img alt="product"></a>
+    <a href="/orders/912000000000001">View order</a>
+    <div>Order #912000000000001</div>
+  </div>
+  <div data-test="order-card">
+    <div><span>Dec 14, 2026</span> · <span>In store</span></div>
+    <div>$12.30</div>
+    <a href="/orders/stores/1234-5678-0000-0002">View receipt</a>
+  </div>
+  <div data-test="order-card">
+    <div><span>Nov 2, 2026</span> · <span>Canceled</span></div>
+    <div><span>Total</span> <span>$0.00</span></div>
+    <a href="/orders/912000000000003">View order</a>
+  </div>
+  <section class="recommendations-carousel">
+    <a href="/orders/912999999999999">Not an order card $9.99</a>
+  </section>
+  <button>Load more</button>
+</main>
+</body></html>

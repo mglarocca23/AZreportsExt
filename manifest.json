@@ -1,12 +1,31 @@
 {
   "manifest_version": 3,
-  "name": "Amazon Transactions Export",
-  "version": "0.1.0",
-  "description": "Export your Amazon.com payment transactions with itemized line items to CSV. Runs locally; no data leaves your browser.",
+  "name": "Order Export (Amazon + Target)",
+  "version": "0.2.0",
+  "description": "Export your Amazon.com transactions and Target.com orders, with itemized line items, to CSV. Runs locally; no data leaves your browser.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Order Export",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
   "content_scripts": [
     {
       "matches": ["https://www.amazon.com/cpe/yourpayments/*"],
-      "js": ["parse.js", "csv.js", "content.js"],
+      "js": ["parse.js", "csv.js", "shared.js", "content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.target.com/orders*"],
+      "js": ["parse.js", "csv.js", "shared.js", "target-parse.js", "target-content.js"],
       "run_at": "document_idle"
     }
   ]

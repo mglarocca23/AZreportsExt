@@ -1,8 +1,8 @@
 {
-  "name": "amazon-txn-export",
-  "version": "0.1.0",
+  "name": "order-export",
+  "version": "0.2.0",
   "private": true,
-  "description": "Chrome/Dia MV3 extension: export Amazon.com payment transactions with itemized line items to CSV.",
+  "description": "Chrome/Dia MV3 extension: export Amazon and Target orders with itemized line items to CSV.",
   "scripts": {
     "test": "node --test"
   },
